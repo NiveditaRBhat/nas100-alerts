@@ -1,11 +1,8 @@
 """
-Live monitor: runs every 5 minutes on GitHub and sends clean notifications to ntfy.
-
-You receive:
-  • BUY / SELL signals with entry, stop and target
-  • The result of each signal (target hit, stopped out, or closed after 6 hours)
-  • A daily brief at ~10:00 Dubai: trend for each market + last 7 days' scorecard
-  • Big-move warnings when a 15-min candle is unusually large
+Live monitor. Each run checks the newest 5-min candles and sends clean ntfy notifications:
+  • Heavy BUYING / SELLING pressure        • Broke yesterday's high / low
+  • Full normal day done                   • NY first-hour direction (+ global backdrop)
+  • High-impact US news in 15 minutes      • Daily brief at 10:00 Dubai with today's levels
 """
 
 import csv
@@ -18,16 +15,16 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import requests
 
-import signals as S
+import engine as E
+import news as N
 
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
-STATE_FILE, LOG_FILE = "state.json", "signals.csv"
-LOG_FIELDS = ["time", "market", "side", "entry", "stop", "target", "status", "exit", "exit_time", "r"]
+STATE_FILE, LOG_FILE, STATS_FILE = "state.json", "alerts.csv", "stats.json"
 DUBAI = timezone(timedelta(hours=4))
 BRIEF_HOUR = 10
-BIG_MOVE_COOLDOWN = timedelta(hours=1)
-ARROW = {"UP": "UP ↑", "DOWN": "DOWN ↓", "SIDEWAYS": "SIDEWAYS →"}
+MAX_CANDLE_AGE = timedelta(minutes=20)   # never alert on stale candles
+NEWS_WARNING = timedelta(minutes=20)
 
 
 # ───────── helpers ─────────
@@ -37,21 +34,6 @@ def load_json(path, default):
             return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         return default
-
-
-def load_log():
-    try:
-        with open(LOG_FILE, newline="") as f:
-            return list(csv.DictReader(f))
-    except FileNotFoundError:
-        return []
-
-
-def save_log(rows):
-    with open(LOG_FILE, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=LOG_FIELDS)
-        w.writeheader()
-        w.writerows(rows)
 
 
 def notify(title, body, tags="", priority="default"):
@@ -76,135 +58,210 @@ def fetch(symbol, period, interval, tries=3):
                 return df.tz_convert("UTC")
         except Exception as e:
             err = e
-        time.sleep(4 * (i + 1))
+        time.sleep(3 * (i + 1))
     raise RuntimeError(f"no data for {symbol}: {err}")
 
 
-def load_market(key, intraday_period="5d", hourly_period="6mo"):
-    sym = S.MARKETS[key]["symbol"]
-    bars = fetch(sym, intraday_period, "15m")
-    hourly = fetch(sym, hourly_period, "1h")
-    ctx = S.daily_context(S.daily_from_hourly(hourly))
-    return S.build(bars, ctx)
+def px(key, x):
+    return E.MARKETS[key]["fmt"].format(x)
 
 
-def f(key, x):
-    return S.MARKETS[key]["fmt"].format(x)
+def amt(key, x):
+    """Signed move in the market's unit: +42 pts / −$3.20."""
+    sign = "+" if x >= 0 else "−"
+    if E.MARKETS[key]["unit"] == "pts":
+        return f"{sign}{abs(x):,.0f} pts"
+    return f"{sign}${px(key, abs(x))}"
+
+
+def size(key, x):
+    return f"{abs(x):,.0f} pts" if E.MARKETS[key]["unit"] == "pts" else f"${px(key, abs(x))}"
+
+
+def where_vs_yesterday(key, row):
+    if row["Close"] > row["pdh"]:
+        return f"Above yesterday's high {px(key, row['pdh'])}"
+    if row["Close"] < row["pdl"]:
+        return f"Below yesterday's low {px(key, row['pdl'])}"
+    return f"Inside yesterday's range {px(key, row['pdl'])}–{px(key, row['pdh'])}"
+
+
+def history(stats, key, kind):
+    s = stats.get(key, {}).get(kind)
+    if not s or not s.get("n"):
+        return ""
+    if kind == "first_hour":
+        return (f"\nLast {s['n']} days: first-hour direction held to NY close {s['held']:.0%} · "
+                f"hour 2 moved back toward yesterday's close {s['back_to_pdc']:.0%}")
+    return (f"\nLast 60 days ({s['n']} alerts): kept going 30 min later {s['win30']:.0%} of the time, "
+            f"avg {amt(key, s['avg30'])}")
 
 
 # ───────── messages ─────────
-def signal_message(key, row):
-    side, entry, stop, target = row["signal"], row["Close"], row["stop"], row["target"]
-    risk, reward = abs(entry - stop), abs(target - entry)
-    name = S.MARKETS[key]["name"]
-    title = f"{side} {name}"
-    body = (
-        f"Entry   {f(key, entry)}\n"
-        f"Stop    {f(key, stop)}   (risk {f(key, risk)})\n"
-        f"Target  {f(key, target)}   (reward {f(key, reward)})\n\n"
-        f"Trend {row['trend'].lower()} · pullback {'bought' if side == 'BUY' else 'sold'} · "
-        f"{row['range_used']:.0%} of a normal day used\n"
-        f"Good for ~30 min. Keep risk to 1% of your account."
-    )
-    tags = "green_circle" if side == "BUY" else "red_circle"
-    return title, body, tags
+def msg_pressure(key, row, stats):
+    side = row["pressure"]
+    who = "buyers" if side == "BUY" else "sellers"
+    share = (1 + row["imb"]) / 2 if side == "BUY" else (1 - row["imb"]) / 2
+    title = f"{E.MARKETS[key]['name']} heavy {'BUYING' if side == 'BUY' else 'SELLING'}"
+    body = (f"Volume {row['rvol']:.1f}x normal for this time · {share:.0%} {who}\n"
+            f"{amt(key, row['move'])} in 15 min → {px(key, row['Close'])}\n"
+            f"{where_vs_yesterday(key, row)} · {row['range_used']:.0%} of a normal day used"
+            + history(stats, key, "pressure_" + side.lower()))
+    return title, body, ("green_circle" if side == "BUY" else "red_circle"), "high"
 
 
-def result_message(key, trade):
-    name = S.MARKETS[key]["name"]
-    r = float(trade["r"])
-    word = {"TARGET": "hit target", "STOP": "stopped out", "TIME": "closed after 6h"}[trade["status"]]
-    title = f"{name} {trade['side']} {word}"
-    body = (f"{r:+.1f}R   ({f(key, float(trade['entry']))} → {f(key, float(trade['exit']))})")
-    tags = "white_check_mark" if r > 0 else "x"
-    return title, body, tags
+def msg_level(key, row, kind, stats):
+    name = E.MARKETS[key]["name"]
+    if kind == "pdh":
+        title = f"{name} broke yesterday's high"
+        body = (f"{px(key, row['Close'])} above {px(key, row['pdh'])}\n"
+                f"Next level: R1 {px(key, row['r1'])}")
+        tags = "arrow_up"
+    else:
+        title = f"{name} broke yesterday's low"
+        body = (f"{px(key, row['Close'])} below {px(key, row['pdl'])}\n"
+                f"Next level: S1 {px(key, row['s1'])}")
+        tags = "arrow_down"
+    body += f"\n{row['range_used']:.0%} of a normal day ({size(key, row['adr'])}) used"
+    return title, body + history(stats, key, "break_" + kind), tags, "default"
 
 
-def scorecard(rows, now, days=7):
-    cutoff = now - timedelta(days=days)
-    done = [r for r in rows if r["status"] not in ("OPEN", "") and
-            datetime.fromisoformat(r["time"]) >= cutoff]
-    if not done:
-        return "No closed trades in the last 7 days yet."
-    wins = sum(float(r["r"]) > 0 for r in done)
-    total = sum(float(r["r"]) for r in done)
-    return f"Last 7 days: {len(done)} trades · {wins} wins · {total:+.1f}R"
+def msg_fullday(key, row):
+    rng = row["day_high"] - row["day_low"]
+    return (f"{E.MARKETS[key]['name']} has done a full normal day",
+            f"Today's range {size(key, rng)} = {row['range_used']:.0%} of normal ({size(key, row['adr'])}).\n"
+            f"Moves often tire from here — careful chasing.", "hourglass", "default")
 
 
-# ───────── main loop ─────────
-def run(data=None, now=None):
+def msg_first_hour(key, row, stats, macro_text):
+    move = row["Close"] - row["fh_open"]
+    direction = "UP" if move > 0 else "DOWN"
+    gap = row["Close"] - row["pdc"]
+    body = (f"{amt(key, move)} since NY open ({abs(move) / row['adr']:.0%} of a normal day)\n"
+            f"First-hour range {px(key, row['fh_low'])}–{px(key, row['fh_high'])}\n"
+            f"Yesterday's close {px(key, row['pdc'])}: price is {size(key, gap)} "
+            f"{'above' if gap > 0 else 'below'} it"
+            + history(stats, key, "first_hour")
+            + (f"\n\n{macro_text}" if macro_text else ""))
+    return f"{E.MARKETS[key]['name']} first hour: {direction}", body, "compass", "high"
+
+
+def msg_brief(rows, events, macro_text, now):
+    lines = []
+    for key, row in rows.items():
+        lines.append(f"{E.MARKETS[key]['name']}: yday H {px(key, row['pdh'])} · L {px(key, row['pdl'])} "
+                     f"· C {px(key, row['pdc'])}\n"
+                     f"   Pivot {px(key, row['pivot'])} · R1 {px(key, row['r1'])} · "
+                     f"S1 {px(key, row['s1'])} · normal day {size(key, row['adr'])}")
+    today = now.astimezone(DUBAI).date()
+    todays = [e for e in events if N.event_time(e).astimezone(DUBAI).date() == today]
+    if todays:
+        lines.append("\nUS news today (Dubai time):")
+        lines += [f"   {N.event_time(e).astimezone(DUBAI):%H:%M}  {e['title']}" for e in todays]
+    else:
+        lines.append("\nNo high-impact US news today.")
+    if macro_text:
+        lines.append("\n" + macro_text)
+    return "Daily brief", "\n".join(lines), "sunrise", "default"
+
+
+# ───────── main ─────────
+def run(data=None, now=None, macro_data=None, events=None):
     now = now or datetime.now(timezone.utc)
-    now_dubai = now.astimezone(DUBAI)
     state = load_json(STATE_FILE, {})
-    log = load_log()
-    brief_lines = []
+    stats = load_json(STATS_FILE, {})
+    alerts, latest = [], {}
+    macro_cache = {"text": None}
 
-    for key in S.MARKETS:
+    def macro_text():
+        if macro_cache["text"] is None:
+            m = macro_data if macro_data is not None else N.macro(fetch)
+            macro_cache["text"] = N.macro_lines(m)
+        return macro_cache["text"]
+
+    def send(key, ts, kind, message, side=""):
+        notify(*message)
+        alerts.append({"time": ts.isoformat(), "market": key, "type": kind, "side": side})
+
+    for key, mk in E.MARKETS.items():
         ms = state.setdefault(key, {})
         try:
-            b = data[key] if data else load_market(key)
+            b = data[key] if data else E.prepare(fetch(mk["symbol"], "1mo", "5m"))
         except Exception as e:
             print(f"{key}: skipped ({e})")
             continue
-        closed = b[b.index + S.BAR <= now]
+        closed = b[b.index + E.BAR <= now]
         if closed.empty:
             continue
-
-        # 1) New signals and big moves on candles closed since the last check
+        latest[key] = closed.iloc[-1]
         last = ms.get("last_bar")
         new = closed[closed.index > pd.Timestamp(last)] if last else closed.tail(1)
-        new = new[new.index >= now - timedelta(minutes=45)]   # ignore stale candles
-        for ts, row in new.iterrows():
-            if row["signal"]:
-                notify(*signal_message(key, row), priority="high")
-                log.append({"time": ts.isoformat(), "market": key, "side": row["signal"],
-                            "entry": row["Close"], "stop": row["stop"], "target": row["target"],
-                            "status": "OPEN", "exit": "", "exit_time": "", "r": ""})
-            elif row["big_move"]:
-                prev = ms.get("last_big_move")
-                if not prev or now - datetime.fromisoformat(prev) >= BIG_MOVE_COOLDOWN:
-                    direction = "up" if row["Close"] > row["Open"] else "down"
-                    notify(f"{S.MARKETS[key]['name']} big move {direction}",
-                           f"15-min candle {row['move_x']:.1f}x normal size. Price {f(key, row['Close'])}.\n"
-                           f"Today has used {row['range_used']:.0%} of a normal day's range.",
-                           tags="zap")
-                    ms["last_big_move"] = now.isoformat()
+        new = new[new.index + E.BAR >= now - MAX_CANDLE_AGE]
         ms["last_bar"] = closed.index[-1].isoformat()
 
-        # 2) Follow open trades to their result
-        for t in log:
-            if t["market"] != key or t["status"] != "OPEN":
+        for ts, row in new.iterrows():
+            if not E.in_alert_hours(ts) or pd.isna(row["adr"]):
                 continue
-            ts = pd.Timestamp(t["time"])
-            if ts not in closed.index:
-                continue
-            i = closed.index.get_loc(ts)
-            res = S.outcome(closed, i, t["side"], float(t["entry"]), float(t["stop"]), float(t["target"]))
-            if res:
-                status, exit_price, exit_time = res
-                t.update(status=status, exit=exit_price, exit_time=exit_time.isoformat(),
-                         r=round(S.r_multiple(t["side"], float(t["entry"]), float(t["stop"]), exit_price), 2))
-                notify(*result_message(key, t))
+            side = row["pressure"]
+            if side:
+                prev = ms.get("pressure_" + side)
+                if not prev or ts - pd.Timestamp(prev) >= E.PRESSURE_COOLDOWN:
+                    send(key, ts, "pressure", msg_pressure(key, row, stats), side)
+                    ms["pressure_" + side] = ts.isoformat()
+            if row["ev_pdh"]:
+                send(key, ts, "break_pdh", msg_level(key, row, "pdh", stats), "BUY")
+            if row["ev_pdl"]:
+                send(key, ts, "break_pdl", msg_level(key, row, "pdl", stats), "SELL")
+            if row["ev_fullday"]:
+                send(key, ts, "full_day", msg_fullday(key, row))
+            if row["ev_firsthour"]:
+                send(key, ts, "first_hour", msg_first_hour(key, row, stats, macro_text()),
+                     "BUY" if row["Close"] > row["fh_open"] else "SELL")
 
-        # 3) Line for the daily brief
-        lr = closed.iloc[-1]
-        trend = lr["trend"] if isinstance(lr["trend"], str) else "SIDEWAYS"
-        note = "" if trend != "SIDEWAYS" else " — no signals"
-        brief_lines.append(f"{S.MARKETS[key]['name']:<10}{ARROW[trend]}  · normal day {f(key, lr['adr'])}{note}")
+    # US news calendar (refreshed every 6 hours)
+    cal = state.setdefault("calendar", {})
+    if events is None:
+        fetched = cal.get("fetched")
+        if not fetched or now - datetime.fromisoformat(fetched) > timedelta(hours=6):
+            try:
+                cal["events"], cal["fetched"] = N.calendar(), now.isoformat()
+            except Exception as e:
+                print(f"calendar: {e}")
+        events = cal.get("events", [])
+    warned = set(state.get("news_warned", []))
+    for e in events:
+        t = N.event_time(e)
+        if timedelta(0) < t - now <= NEWS_WARNING and e["time"] + e["title"] not in warned:
+            mins = int((t - now).total_seconds() // 60)
+            extra = " · ".join(x for x in [f"forecast {e['forecast']}" if e["forecast"] else "",
+                                               f"previous {e['previous']}" if e["previous"] else ""] if x)
+            notify(f"US news in {mins} min: {e['title']}",
+                   f"{t.astimezone(DUBAI):%H:%M} Dubai" + (f" · {extra}" if extra else "")
+                   + "\nExpect fast moves in NAS100 and Gold.", "newspaper", "high")
+            warned.add(e["time"] + e["title"])
+    state["news_warned"] = sorted(warned)[-50:]
 
-    # 4) Daily brief once a day
-    today = now_dubai.date().isoformat()
-    if now_dubai.hour >= BRIEF_HOUR and state.get("brief_day") != today and brief_lines:
-        notify("Daily brief", "\n".join(brief_lines) + "\n\n" + scorecard(log, now), tags="sunrise")
-        state["brief_day"] = today
+    # Daily brief
+    now_dubai = now.astimezone(DUBAI)
+    if now_dubai.hour >= BRIEF_HOUR and state.get("brief_day") != now_dubai.date().isoformat():
+        rows = {k: r for k, r in latest.items() if not pd.isna(r["pdh"]) and not pd.isna(r["adr"])}
+        if rows:
+            notify(*msg_brief(rows, events, macro_text(), now))
+            state["brief_day"] = now_dubai.date().isoformat()
 
     with open(STATE_FILE, "w") as fh:
         json.dump(state, fh, indent=2, sort_keys=True)
-    save_log(log)
+    if alerts:
+        new_file = not os.path.exists(LOG_FILE)
+        with open(LOG_FILE, "a", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=["time", "market", "type", "side"])
+            if new_file:
+                w.writeheader()
+            w.writerows(alerts)
 
 
 if __name__ == "__main__":
     if "--test" in sys.argv:
-        notify("NAS100 alerts are working", "Test notification from your GitHub monitor.", "white_check_mark")
+        notify("Alerts are working", "Test notification from your GitHub monitor.", "white_check_mark")
     else:
         run()

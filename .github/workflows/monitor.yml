@@ -2,11 +2,11 @@ name: NAS100 alerts
 
 on:
   schedule:
-    # Every 5 minutes, Sunday evening to Friday night (UTC). GitHub may run a few minutes late.
+    # Backup only: GitHub runs free schedules rarely. The main trigger is cron-job.org (see README).
     - cron: "*/5 * * * 0-5"
   push:
     branches: [main]
-    paths: ["monitor.py", "signals.py", ".github/workflows/monitor.yml"]
+    paths: ["monitor.py", "engine.py", "news.py", ".github/workflows/monitor.yml"]
   workflow_dispatch:
     inputs:
       test:
@@ -52,5 +52,5 @@ jobs:
         run: |
           git config user.name "nas100-bot"
           git config user.email "nas100-bot@users.noreply.github.com"
-          git add state.json; git add signals.csv 2>/dev/null || true
+          git add state.json; git add alerts.csv 2>/dev/null || true
           git diff --cached --quiet || (git commit -q -m "update state" && git pull -q --rebase && git push -q)
