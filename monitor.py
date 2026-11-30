@@ -23,7 +23,7 @@ DRY_RUN = os.environ.get("DRY_RUN") == "1"
 STATE_FILE, LOG_FILE, STATS_FILE = "state.json", "alerts.csv", "stats.json"
 DUBAI = timezone(timedelta(hours=4))
 BRIEF_HOUR = 10
-MAX_CANDLE_AGE = timedelta(minutes=20)   # never alert on stale candles
+CHECK_WINDOW = timedelta(minutes=int(os.environ.get("CHECK_WINDOW_MIN", "17")))  # look at candles closed this recently
 NEWS_WARNING = timedelta(minutes=20)
 
 
@@ -185,9 +185,16 @@ def run(data=None, now=None, macro_data=None, events=None):
             macro_cache["text"] = N.macro_lines(m)
         return macro_cache["text"]
 
+    sent = set(state.get("sent", []))
+
     def send(key, ts, kind, message, side=""):
+        uid = f"{ts.isoformat()}|{key}|{kind}"
+        if uid in sent:
+            return False
         notify(*message)
+        sent.add(uid)
         alerts.append({"time": ts.isoformat(), "market": key, "type": kind, "side": side})
+        return True
 
     for key, mk in E.MARKETS.items():
         ms = state.setdefault(key, {})
@@ -200,10 +207,8 @@ def run(data=None, now=None, macro_data=None, events=None):
         if closed.empty:
             continue
         latest[key] = closed.iloc[-1]
-        last = ms.get("last_bar")
-        new = closed[closed.index > pd.Timestamp(last)] if last else closed.tail(1)
-        new = new[new.index + E.BAR >= now - MAX_CANDLE_AGE]
-        ms["last_bar"] = closed.index[-1].isoformat()
+        # No per-run bookkeeping: check recently closed candles; `sent` stops duplicates
+        new = closed[closed.index + E.BAR >= now - CHECK_WINDOW]
 
         for ts, row in new.iterrows():
             if not E.in_alert_hours(ts) or pd.isna(row["adr"]):
@@ -212,8 +217,8 @@ def run(data=None, now=None, macro_data=None, events=None):
             if side:
                 prev = ms.get("pressure_" + side)
                 if not prev or ts - pd.Timestamp(prev) >= E.PRESSURE_COOLDOWN:
-                    send(key, ts, "pressure", msg_pressure(key, row, stats), side)
-                    ms["pressure_" + side] = ts.isoformat()
+                    if send(key, ts, "pressure", msg_pressure(key, row, stats), side):
+                        ms["pressure_" + side] = ts.isoformat()
             if row["ev_pdh"]:
                 send(key, ts, "break_pdh", msg_level(key, row, "pdh", stats), "BUY")
             if row["ev_pdl"]:
@@ -255,6 +260,11 @@ def run(data=None, now=None, macro_data=None, events=None):
             notify(*msg_brief(rows, events, macro_text(), now))
             state["brief_day"] = now_dubai.date().isoformat()
 
+    state["sent"] = sorted(sent)[-300:]
+    for k in E.MARKETS:
+        state.get(k, {}).pop("last_bar", None)
+        if k in state and not state[k]:
+            del state[k]
     with open(STATE_FILE, "w") as fh:
         json.dump(state, fh, indent=2, sort_keys=True)
     if alerts:

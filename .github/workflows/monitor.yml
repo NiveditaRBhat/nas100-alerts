@@ -1,9 +1,6 @@
 name: NAS100 alerts
 
 on:
-  schedule:
-    # Backup only: GitHub runs free schedules rarely. The main trigger is cron-job.org (see README).
-    - cron: "*/5 * * * 0-5"
   push:
     branches: [main]
     paths: ["monitor.py", "engine.py", "news.py", ".github/workflows/monitor.yml"]
