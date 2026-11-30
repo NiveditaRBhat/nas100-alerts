@@ -62,7 +62,13 @@ def _first_in_session(mask, session):
 def prepare(bars):
     """5-min OHLCV (UTC index) -> same bars with levels, pressure and event columns."""
     b = bars[["Open", "High", "Low", "Close", "Volume"]].copy()
+    b = b[(b["Close"] > 0) & (b["Open"] > 0)]
     b["Volume"] = b["Volume"].fillna(0).astype(float)
+    # Free data has occasional bad ticks: cap candle wicks at 4x the recent typical candle size
+    body_hi, body_lo = b[["Open", "Close"]].max(axis=1), b[["Open", "Close"]].min(axis=1)
+    cap = 4 * (b["High"] - b["Low"]).rolling(50, min_periods=10).median().bfill()
+    b["High"] = np.minimum(b["High"], body_hi + cap)
+    b["Low"] = np.maximum(b["Low"], body_lo - cap)
     b["session"] = session_key(b.index)
     b["et"] = b.index.tz_convert("America/New_York").strftime("%H:%M")
     c, s = b["Close"], b["session"]

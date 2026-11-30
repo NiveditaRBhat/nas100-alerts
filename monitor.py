@@ -93,8 +93,14 @@ def history(stats, key, kind):
     if kind == "first_hour":
         return (f"\nLast {s['n']} days: first-hour direction held to NY close {s['held']:.0%} · "
                 f"hour 2 moved back toward yesterday's close {s['back_to_pdc']:.0%}")
-    return (f"\nLast 60 days ({s['n']} alerts): kept going 30 min later {s['win30']:.0%} of the time, "
-            f"avg {amt(key, s['avg30'])}")
+    w, n = s["win30"], s["n"]
+    if n < 10:
+        return f"\nLast 60 days: only {n} similar alerts — not enough history yet"
+    if w <= 0.45:
+        return f"\nLast 60 days ({n} alerts): price REVERSED within 30 min {1 - w:.0%} of the time"
+    if w >= 0.55:
+        return f"\nLast 60 days ({n} alerts): price KEPT GOING for 30 min {w:.0%} of the time"
+    return f"\nLast 60 days ({n} alerts): no clear edge — about 50/50 after 30 min"
 
 
 # ───────── messages ─────────
