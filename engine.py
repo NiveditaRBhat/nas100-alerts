@@ -35,9 +35,11 @@ PRESSURE_BARS = 3       # measure pressure over the last 15 minutes
 RVOL_MIN = 2.5          # volume >= 2.5x normal for this time of day
 IMB_MIN = 0.50          # imbalance >= 0.5  ->  at least 75% buyers (or sellers)
 SIGMA_BARS = 100        # candles used to measure normal 5-min volatility
+EXTREME_RVOL = 4.0      # "extreme": volume >= 4x normal for this time of day
+EXTREME_IMB = 0.70      # ... and >= 85% buyers (or sellers)
 PRESSURE_COOLDOWN = pd.Timedelta(minutes=30)
 ADR_LEN = 14
-ALERT_HOURS_DUBAI = (10, 1)   # alerts only 10:00 -> 01:00 Dubai
+TRADE_WINDOW_DUBAI = (17, 20)   # all alerts 17:00-20:00 Dubai; outside it only EXTREME pressure in London/NY
 
 _erf = np.vectorize(math.erf)
 
@@ -48,10 +50,16 @@ def session_key(index):
     return pd.to_datetime((ny + pd.Timedelta(hours=6)).date)
 
 
-def in_alert_hours(ts):
-    h = ts.tz_convert("Asia/Dubai").hour
-    start, end = ALERT_HOURS_DUBAI
-    return h >= start or h < end if start > end else start <= h < end
+def in_trade_window(ts):
+    start, end = TRADE_WINDOW_DUBAI
+    return start <= ts.tz_convert("Asia/Dubai").hour < end
+
+
+def in_london_or_ny(ts):
+    """London 08:00-16:30 London time, New York 09:30-16:00 New York time (summer time handled)."""
+    lon, ny = ts.tz_convert("Europe/London"), ts.tz_convert("America/New_York")
+    t_lon, t_ny = lon.hour * 60 + lon.minute, ny.hour * 60 + ny.minute
+    return 480 <= t_lon < 990 or 570 <= t_ny < 960
 
 
 def _first_in_session(mask, session):
@@ -100,6 +108,7 @@ def prepare(bars):
     hot = (b["rvol"] >= RVOL_MIN) & (b["imb"].abs() >= IMB_MIN)
     b["pressure"] = np.where(hot & (b["imb"] > 0) & (b["move"] > 0), "BUY",
                              np.where(hot & (b["imb"] < 0) & (b["move"] < 0), "SELL", ""))
+    b["extreme"] = (b["pressure"] != "") & (b["rvol"] >= EXTREME_RVOL) & (b["imb"].abs() >= EXTREME_IMB)
 
     # ── Level events (first time each session) ──
     b["ev_pdh"] = _first_in_session(c > b["pdh"], s)

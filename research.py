@@ -95,12 +95,14 @@ def main():
                             "Hour 2 moved toward yesterday's close": f"{fh['back_to_pdc']:.0%}"})
 
         # Alerts: what happened 30 minutes later?
-        hours = pd.Series([E.in_alert_hours(t) for t in b.index], index=b.index)
+        hours = pd.Series([E.in_london_or_ny(t) for t in b.index], index=b.index)
         ev = E.pressure_events(b)
         ev = ev[hours.reindex(ev).values]
         for side, d in (("BUY", 1), ("SELL", -1)):
             idx = ev[b.loc[ev, "pressure"].values == side]
             s["pressure_" + side.lower()] = summarise(follow_through(b, idx, d), days)
+            idx_x = idx[b.loc[idx, "extreme"].values]
+            s["extreme_" + side.lower()] = summarise(follow_through(b, idx_x, d), days)
         for kind, col, d in (("break_pdh", "ev_pdh", 1), ("break_pdl", "ev_pdl", -1)):
             idx = b.index[b[col] & hours]
             s[kind] = summarise(follow_through(b, idx, d), days)
@@ -111,6 +113,7 @@ def main():
         s["baseline"] = summarise(base[base != 0], days)
 
         names = {"pressure_buy": "Heavy BUYING", "pressure_sell": "Heavy SELLING",
+                 "extreme_buy": "EXTREME BUYING", "extreme_sell": "EXTREME SELLING",
                  "break_pdh": "Broke yesterday's high", "break_pdl": "Broke yesterday's low",
                  "baseline": "(any 15-min move, for comparison)"}
         for k, label in names.items():

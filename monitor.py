@@ -22,7 +22,7 @@ NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 STATE_FILE, LOG_FILE, STATS_FILE = "state.json", "alerts.csv", "stats.json"
 DUBAI = timezone(timedelta(hours=4))
-BRIEF_HOUR = 10
+BRIEF_AT = (16, 45)   # daily brief just before the 17:00 trading window
 CHECK_WINDOW = timedelta(minutes=int(os.environ.get("CHECK_WINDOW_MIN", "17")))  # look at candles closed this recently
 NEWS_WARNING = timedelta(minutes=20)
 
@@ -106,13 +106,15 @@ def history(stats, key, kind):
 # ───────── messages ─────────
 def msg_pressure(key, row, stats):
     side = row["pressure"]
+    extreme = bool(row.get("extreme", False))
     who = "buyers" if side == "BUY" else "sellers"
     share = (1 + row["imb"]) / 2 if side == "BUY" else (1 - row["imb"]) / 2
-    title = f"{E.MARKETS[key]['name']} heavy {'BUYING' if side == 'BUY' else 'SELLING'}"
+    title = (f"{E.MARKETS[key]['name']} {'EXTREME' if extreme else 'heavy'} "
+             f"{'BUYING' if side == 'BUY' else 'SELLING'}")
     body = (f"Volume {row['rvol']:.1f}x normal for this time · {share:.0%} {who}\n"
             f"{amt(key, row['move'])} in 15 min → {px(key, row['Close'])}\n"
             f"{where_vs_yesterday(key, row)} · {row['range_used']:.0%} of a normal day used"
-            + history(stats, key, "pressure_" + side.lower()))
+            + history(stats, key, ("extreme_" if extreme else "pressure_") + side.lower()))
     return title, body, ("green_circle" if side == "BUY" else "red_circle"), "high"
 
 
@@ -211,14 +213,18 @@ def run(data=None, now=None, macro_data=None, events=None):
         new = closed[closed.index + E.BAR >= now - CHECK_WINDOW]
 
         for ts, row in new.iterrows():
-            if not E.in_alert_hours(ts) or pd.isna(row["adr"]):
+            if pd.isna(row["adr"]):
                 continue
+            window = E.in_trade_window(ts)
             side = row["pressure"]
-            if side:
+            # Pressure: any heavy pressure in your window; outside it only EXTREME, London/NY only
+            if side and (window or (row["extreme"] and E.in_london_or_ny(ts))):
                 prev = ms.get("pressure_" + side)
                 if not prev or ts - pd.Timestamp(prev) >= E.PRESSURE_COOLDOWN:
                     if send(key, ts, "pressure", msg_pressure(key, row, stats), side):
                         ms["pressure_" + side] = ts.isoformat()
+            if not window:
+                continue
             if row["ev_pdh"]:
                 send(key, ts, "break_pdh", msg_level(key, row, "pdh", stats), "BUY")
             if row["ev_pdl"]:
@@ -242,7 +248,9 @@ def run(data=None, now=None, macro_data=None, events=None):
     warned = set(state.get("news_warned", []))
     for e in events:
         t = N.event_time(e)
-        if timedelta(0) < t - now <= NEWS_WARNING and e["time"] + e["title"] not in warned:
+        td = t.astimezone(DUBAI)
+        in_window = (16, 45) <= (td.hour, td.minute) < (E.TRADE_WINDOW_DUBAI[1], 0)
+        if in_window and timedelta(0) < t - now <= NEWS_WARNING and e["time"] + e["title"] not in warned:
             mins = int((t - now).total_seconds() // 60)
             extra = " · ".join(x for x in [f"forecast {e['forecast']}" if e["forecast"] else "",
                                                f"previous {e['previous']}" if e["previous"] else ""] if x)
@@ -254,7 +262,7 @@ def run(data=None, now=None, macro_data=None, events=None):
 
     # Daily brief
     now_dubai = now.astimezone(DUBAI)
-    if now_dubai.hour >= BRIEF_HOUR and state.get("brief_day") != now_dubai.date().isoformat():
+    if (now_dubai.hour, now_dubai.minute) >= BRIEF_AT and state.get("brief_day") != now_dubai.date().isoformat():
         rows = {k: r for k, r in latest.items() if not pd.isna(r["pdh"]) and not pd.isna(r["adr"])}
         if rows:
             notify(*msg_brief(rows, events, macro_text(), now))
@@ -267,7 +275,7 @@ def run(data=None, now=None, macro_data=None, events=None):
             del state[k]
     with open(STATE_FILE, "w") as fh:
         json.dump(state, fh, indent=2, sort_keys=True)
-    if alerts:
+    if alerts or not os.path.exists(LOG_FILE):
         new_file = not os.path.exists(LOG_FILE)
         with open(LOG_FILE, "a", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=["time", "market", "type", "side"])
