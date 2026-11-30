@@ -1,5 +1,5 @@
 # Research: your observations vs the data
-_Period 21 Sep – 30 Nov 2026 · 5-min futures candles (1-min for the last 7 days) · run 30 Nov 2026 19:23 UTC_
+_Period 21 Sep – 30 Nov 2026 · 5-min futures candles (1-min for the last 7 days) · run 30 Nov 2026 19:34 UTC_
 
 ## 1. How much do these markets move in the NY session?
 | Market | 5-min move (typical) | 5-min move (busy, top 25%) | 1-min move (typical) | 1-min move (busy, top 25%) | Normal day (ADR) |
@@ -20,22 +20,24 @@ _First hour = 9:30–10:30 New York (18:30–19:30 Dubai in winter). Hour 2 = 10
 _“Kept going” = price 30 min after the alert had moved further in the alert's direction. Compare with the last row per market (any 15-min move) — an alert is only useful if it beats that._
 | Market | Alert | Count | Per day | Kept going 30 min later | Avg 30-min follow-through |
 |---|---|---|---|---|---|
-| NAS100 | Heavy BUYING | 23 | 0.45 | 39% | −10 pts |
-| NAS100 | Heavy SELLING | 24 | 0.47 | 38% | −15 pts |
-| NAS100 | Broke yesterday's high | 8 | 0.16 | 50% | +71 pts |
-| NAS100 | Broke yesterday's low | 13 | 0.25 | 38% | +8 pts |
-| NAS100 | (any 15-min move, for comparison) | 3825 | 75.0 | 48% | −2 pts |
-| Gold | Heavy BUYING | 39 | 0.76 | 44% | −$0.4 |
-| Gold | Heavy SELLING | 29 | 0.57 | 41% | −$1.1 |
-| Gold | Broke yesterday's high | 7 | 0.14 | 43% | +$5.1 |
+| NAS100 | Heavy BUYING | 21 | 0.41 | 38% | −14 pts |
+| NAS100 | Heavy SELLING | 20 | 0.39 | 35% | −27 pts |
+| NAS100 | Broke yesterday's high | 6 | 0.12 | 50% | +83 pts |
+| NAS100 | Broke yesterday's low | 12 | 0.24 | 42% | +11 pts |
+| NAS100 | (any 15-min move, for comparison) | 3827 | 75.04 | 48% | −2 pts |
+| Gold | Heavy BUYING | 35 | 0.69 | 46% | −$0.2 |
+| Gold | Heavy SELLING | 24 | 0.47 | 42% | −$0.9 |
+| Gold | EXTREME BUYING | 4 | 0.08 | 75% | −$1.4 |
+| Gold | Broke yesterday's high | 6 | 0.12 | 50% | +$7.4 |
 | Gold | Broke yesterday's low | 8 | 0.16 | 50% | −$1.7 |
-| Gold | (any 15-min move, for comparison) | 3788 | 74.27 | 50% | −$0.1 |
-| Brent | Heavy BUYING | 17 | 0.33 | 71% | +$0.12 |
-| Brent | Heavy SELLING | 30 | 0.59 | 37% | −$0.02 |
-| Brent | Broke yesterday's high | 11 | 0.22 | 64% | −$0.02 |
-| Brent | Broke yesterday's low | 19 | 0.37 | 37% | −$0.25 |
-| Brent | (any 15-min move, for comparison) | 3731 | 73.16 | 51% | +$0.03 |
+| Gold | (any 15-min move, for comparison) | 3790 | 74.31 | 50% | −$0.1 |
+| Brent | Heavy BUYING | 14 | 0.27 | 71% | +$0.11 |
+| Brent | Heavy SELLING | 26 | 0.51 | 42% | +$0.05 |
+| Brent | EXTREME SELLING | 2 | 0.04 | 50% | +$0.59 |
+| Brent | Broke yesterday's high | 10 | 0.2 | 60% | −$0.04 |
+| Brent | Broke yesterday's low | 17 | 0.33 | 35% | −$0.27 |
+| Brent | (any 15-min move, for comparison) | 3733 | 73.2 | 51% | +$0.03 |
 
 ## Data sources
 - US news calendar: OK (4 high-impact events this week)
-- Global backdrop: VIX 22.2 (-7%) · Dollar +0.37% · 10Y yield -0bp — Fear falling (risk-on: supports NAS100)
+- Global backdrop: VIX 22.0 (-8%) · Dollar +0.37% · 10Y yield +0bp — Fear falling (risk-on: supports NAS100)
