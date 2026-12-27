@@ -1,152 +1,149 @@
 {
   "NAS100": {
     "first_hour": {
-      "n": 47,
-      "held": 0.787,
-      "continued": 0.638,
-      "h2_reverse": 0.426,
-      "back_to_pdc": 0.468,
-      "avg_first_hour": 180.484
+      "n": 46,
+      "held": 0.761,
+      "continued": 0.565,
+      "h2_reverse": 0.413,
+      "back_to_pdc": 0.478,
+      "avg_first_hour": 182.6141
     },
     "pressure_buy": {
       "n": 17,
       "per_day": 0.34,
-      "win30": 0.412,
-      "avg30": -2.8235
+      "win30": 0.353,
+      "avg30": -8.4559
     },
     "extreme_buy": {
       "n": 0
     },
     "pressure_sell": {
-      "n": 18,
-      "per_day": 0.36,
-      "win30": 0.222,
-      "avg30": -52.0694
+      "n": 17,
+      "per_day": 0.34,
+      "win30": 0.235,
+      "avg30": -63.7647
     },
     "extreme_sell": {
       "n": 0
     },
     "break_pdh": {
-      "n": 6,
-      "per_day": 0.12,
-      "win30": 0.833,
-      "avg30": 112.2083
+      "n": 7,
+      "per_day": 0.14,
+      "win30": 0.714,
+      "avg30": 95.7857
     },
     "break_pdl": {
-      "n": 10,
-      "per_day": 0.2,
-      "win30": 0.3,
-      "avg30": 2.575
+      "n": 8,
+      "per_day": 0.16,
+      "win30": 0.25,
+      "avg30": -16.2188
     },
     "baseline": {
-      "n": 3768,
-      "per_day": 75.36,
-      "win30": 0.484,
-      "avg30": -3.3384
+      "n": 3731,
+      "per_day": 74.62,
+      "win30": 0.479,
+      "avg30": -4.1466
     }
   },
   "GOLD": {
     "first_hour": {
-      "n": 47,
-      "held": 0.745,
-      "continued": 0.596,
-      "h2_reverse": 0.574,
-      "back_to_pdc": 0.489,
-      "avg_first_hour": 16.9574
+      "n": 46,
+      "held": 0.717,
+      "continued": 0.587,
+      "h2_reverse": 0.587,
+      "back_to_pdc": 0.5,
+      "avg_first_hour": 16.4717
     },
     "pressure_buy": {
-      "n": 31,
-      "per_day": 0.62,
-      "win30": 0.677,
-      "avg30": 7.2096
+      "n": 28,
+      "per_day": 0.56,
+      "win30": 0.643,
+      "avg30": 6.2143
     },
     "extreme_buy": {
       "n": 7,
       "per_day": 0.14,
       "win30": 0.857,
-      "avg30": 13.3142
+      "avg30": 13.3285
     },
     "pressure_sell": {
-      "n": 25,
-      "per_day": 0.5,
-      "win30": 0.44,
-      "avg30": -5.344
+      "n": 21,
+      "per_day": 0.42,
+      "win30": 0.429,
+      "avg30": -5.7191
     },
     "extreme_sell": {
-      "n": 3,
-      "per_day": 0.06,
-      "win30": 0.667,
-      "avg30": -22.5001
+      "n": 2,
+      "per_day": 0.04,
+      "win30": 0.5,
+      "avg30": -34.9
     },
     "break_pdh": {
-      "n": 8,
-      "per_day": 0.16,
-      "win30": 0.375,
-      "avg30": -0.2625
+      "n": 7,
+      "per_day": 0.14,
+      "win30": 0.429,
+      "avg30": 0.2143
     },
     "break_pdl": {
-      "n": 8,
-      "per_day": 0.16,
-      "win30": 0.375,
-      "avg30": -2.8
+      "n": 9,
+      "per_day": 0.18,
+      "win30": 0.444,
+      "avg30": -2.0778
     },
     "baseline": {
-      "n": 3717,
-      "per_day": 74.34,
-      "win30": 0.5,
-      "avg30": -0.08
+      "n": 3687,
+      "per_day": 73.74,
+      "win30": 0.497,
+      "avg30": -0.0367
     }
   },
   "OIL": {
     "first_hour": {
-      "n": 47,
-      "held": 0.617,
-      "continued": 0.511,
-      "h2_reverse": 0.596,
-      "back_to_pdc": 0.553,
-      "avg_first_hour": 0.577
+      "n": 46,
+      "held": 0.587,
+      "continued": 0.478,
+      "h2_reverse": 0.63,
+      "back_to_pdc": 0.587,
+      "avg_first_hour": 0.5678
     },
     "pressure_buy": {
-      "n": 14,
-      "per_day": 0.28,
-      "win30": 0.571,
-      "avg30": 0.0143
+      "n": 11,
+      "per_day": 0.22,
+      "win30": 0.727,
+      "avg30": 0.1327
     },
     "extreme_buy": {
-      "n": 1,
-      "per_day": 0.02,
-      "win30": 1.0,
-      "avg30": 0.42
+      "n": 0
     },
     "pressure_sell": {
-      "n": 26,
-      "per_day": 0.52,
-      "win30": 0.538,
-      "avg30": 0.1873
+      "n": 25,
+      "per_day": 0.5,
+      "win30": 0.48,
+      "avg30": 0.1596
     },
     "extreme_sell": {
-      "n": 3,
-      "per_day": 0.06,
-      "win30": 1.0,
-      "avg30": 0.5033
+      "n": 4,
+      "per_day": 0.08,
+      "win30": 0.75,
+      "avg30": 0.275
     },
     "break_pdh": {
-      "n": 9,
-      "per_day": 0.18,
-      "win30": 0.444,
-      "avg30": -0.1889
+      "n": 10,
+      "per_day": 0.2,
+      "win30": 0.5,
+      "avg30": -0.129
     },
     "break_pdl": {
       "n": 15,
       "per_day": 0.3,
-      "win30": 0.467,
-      "avg30": -0.0113
+      "win30": 0.4,
+      "avg30": -0.1953
     },
     "baseline": {
-      "n": 3645,
-      "per_day": 72.9,
-      "win30": 0.497,
-      "avg30": 0.0177
+      "n": 3609,
+      "per_day": 72.18,
+      "win30": 0.493,
+      "avg30": 0.0183
     }
   }
 }
